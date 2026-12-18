@@ -1,0 +1,7 @@
+{
+  "java.project.sourcePaths": ["."],
+  "java.project.referencedLibraries": ["mysql-connector-j-26.10.0.jar"],
+  "code-runner.executorMap": {
+    "java": "cd $dir && javac -encoding UTF-8 -cp \".;mysql-connector-j-26.10.0.jar\" Start.java && java -cp \".;mysql-connector-j-26.10.0.jar\" Start"
+  }
+}

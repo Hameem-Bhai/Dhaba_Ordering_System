@@ -1,189 +1,215 @@
+
 package Entity;
 
-import java.io.*;
+import java.sql.*;
 import java.util.*;
 import java.util.stream.Collectors;
 
-/**
- * MenuManager class for managing menu items
- * Demonstrates ENCAPSULATION, FILE I/O, and EXCEPTION HANDLING
- */
 public class MenuManager {
+
     private List<MenuItem> menuItems;
-    private String dataFilePath;
-    
-    // Constructor with ENCAPSULATION
-     public MenuManager() {
-        this.menuItems = new ArrayList<>();
-        this.dataFilePath = "Data/data.txt";
-        ensureDataDirectory();
+
+    public MenuManager() {
+        menuItems = new ArrayList<>();
         loadMenuItems();
     }
-    
+
+    // Keep this constructor in case another class uses it.
+    // The file path is no longer needed.
     public MenuManager(String dataFilePath) {
-        this.menuItems = new ArrayList<>();
-        this.dataFilePath = dataFilePath;
-        ensureDataDirectory();
-    
-        loadMenuItems();
+        this();
     }
-    
-    // Getter methods (ENCAPSULATION)
+
     public List<MenuItem> getMenuItems() {
-        return new ArrayList<>(menuItems); // Return copy to prevent external modification
+        return new ArrayList<>(menuItems);
     }
-    
+
     public List<MenuItem> getAvailableItems() {
         return menuItems.stream()
                 .filter(MenuItem::isAvailable)
                 .collect(Collectors.toList());
     }
-    private void ensureDataDirectory()
-    {
-        File dataDir = new File("Data");
-        if(!dataDir.exists())
-        {
-            dataDir.mkdir();
-        }
-    }
 
     public List<MenuItem> getItemsByCategory(String category) {
         return menuItems.stream()
-                .filter(item -> item.getCategory().equalsIgnoreCase(category))
+                .filter(item -> item.getCategory()
+                .equalsIgnoreCase(category))
                 .collect(Collectors.toList());
     }
-    
-    // Business logic methods
-    public void addMenuItem(MenuItem item) {
-        if (item == null) {
-            throw new IllegalArgumentException("Menu item cannot be null");
+
+    // LOAD MENU ITEMS FROM MYSQL
+    public void loadMenuItems() {
+
+        menuItems.clear();
+
+        String sql = "SELECT item_name, item_type, price, "
+                   + "description, image_path, is_available "
+                   + "FROM menu_items";
+
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement pst = con.prepareStatement(sql);
+             ResultSet rs = pst.executeQuery()) {
+
+            while (rs.next()) {
+
+                String name = rs.getString("item_name");
+                String type = rs.getString("item_type");
+                double price = rs.getDouble("price");
+                String description = rs.getString("description");
+                String imagePath = rs.getString("image_path");
+                boolean available = rs.getBoolean("is_available");
+
+                MenuItem item;
+
+                if ("Drinks".equalsIgnoreCase(type)) {
+                    item = new Drinks(name, price, description);
+                } 
+                else if ("Food".equalsIgnoreCase(type)) {
+                    item = new Food(name, price, description);
+                } 
+                else {
+                    continue;
+                }
+
+                item.setImagePath(imagePath);
+                item.setAvailable(available);
+
+                menuItems.add(item);
+            }
+
+            System.out.println("Menu loaded from MySQL: "
+                    + menuItems.size() + " items");
+
+        } catch (SQLException e) {
+            throw new RuntimeException(
+                    "Could not load menu from MySQL", e);
         }
-        menuItems.add(item);
-        saveMenuItems(); // Auto-save after changes
     }
-    
+
+    // ADD ITEM TO MYSQL
+    public void addMenuItem(MenuItem item) {
+
+        if (item == null) {
+            throw new IllegalArgumentException(
+                    "Menu item cannot be null");
+        }
+
+        String sql = "INSERT INTO menu_items "
+                + "(item_name, item_type, price, description, "
+                + "image_path, is_available) "
+                + "VALUES (?, ?, ?, ?, ?, ?)";
+
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement pst = con.prepareStatement(sql)) {
+
+            pst.setString(1, item.getName());
+            pst.setString(2, item.getClass().getSimpleName());
+            pst.setDouble(3, item.getPrice());
+            pst.setString(4, item.getDescription());
+            pst.setString(5, item.getImagePath());
+            pst.setBoolean(6, item.isAvailable());
+
+            pst.executeUpdate();
+
+            loadMenuItems();
+
+        } catch (SQLException e) {
+            throw new RuntimeException(
+                    "Could not add menu item", e);
+        }
+    }
+
+    // REMOVE ITEM FROM MYSQL
     public void removeMenuItem(String name) {
-        menuItems.removeIf(item -> item.getName().equalsIgnoreCase(name));
-        saveMenuItems();
+
+        String sql = "DELETE FROM menu_items WHERE item_name = ?";
+
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement pst = con.prepareStatement(sql)) {
+
+            pst.setString(1, name);
+            pst.executeUpdate();
+
+            loadMenuItems();
+
+        } catch (SQLException e) {
+            throw new RuntimeException(
+                    "Could not remove menu item", e);
+        }
     }
-    
+
     public MenuItem findMenuItem(String name) {
+
         return menuItems.stream()
-                .filter(item -> item.getName().equalsIgnoreCase(name))
+                .filter(item -> item.getName()
+                .equalsIgnoreCase(name))
                 .findFirst()
                 .orElse(null);
     }
-    
+
+    // UPDATE PRICE IN MYSQL
     public void updateMenuItemPrice(String name, double newPrice) {
-        MenuItem item = findMenuItem(name);
-        if (item != null) {
-            item.setPrice(newPrice);
-            saveMenuItems();
-        } else {
-            throw new NoSuchElementException("Menu item not found: " + name);
+
+        String sql = "UPDATE menu_items SET price = ? "
+                   + "WHERE item_name = ?";
+
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement pst = con.prepareStatement(sql)) {
+
+            pst.setDouble(1, newPrice);
+            pst.setString(2, name);
+
+            int updated = pst.executeUpdate();
+
+            if (updated == 0) {
+                throw new NoSuchElementException(
+                        "Menu item not found: " + name);
+            }
+
+            loadMenuItems();
+
+        } catch (SQLException e) {
+            throw new RuntimeException(
+                    "Could not update menu item price", e);
         }
     }
-    
-    // FILE I/O methods with EXCEPTION HANDLING
+
+    // SAVE EXISTING MENU ITEM CHANGES TO MYSQL
     public void saveMenuItems() {
-        try (PrintWriter writer = new PrintWriter(new FileWriter(dataFilePath))) {
+
+        String sql = "UPDATE menu_items SET "
+                + "price = ?, description = ?, image_path = ?, "
+                + "is_available = ? WHERE item_name = ?";
+
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement pst = con.prepareStatement(sql)) {
+
             for (MenuItem item : menuItems) {
-                writer.println(item.getClass().getSimpleName() + "|" + 
-                              item.getName() + "|" + 
-                              item.getPrice() + "|" + 
-                              item.getDescription() + "|" + 
-                              item.getImagePath() + "|" + 
-                              item.isAvailable());
+
+                pst.setDouble(1, item.getPrice());
+                pst.setString(2, item.getDescription());
+                pst.setString(3, item.getImagePath());
+                pst.setBoolean(4, item.isAvailable());
+                pst.setString(5, item.getName());
+
+                pst.addBatch();
             }
-        } catch (IOException e) {
-            System.err.println("Error saving menu items: " + e.getMessage());
-            throw new RuntimeException("Failed to save menu data", e);
+
+            pst.executeBatch();
+
+        } catch (SQLException e) {
+            throw new RuntimeException(
+                    "Could not save menu items", e);
         }
     }
-    
-    public void loadMenuItems() {
-        File dataFile = new File(dataFilePath);
-        if (!dataFile.exists()) {
-            initializeDefaultMenu();
-            return;
-        }
-        
-        try (BufferedReader reader = new BufferedReader(new FileReader(dataFile))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String[] parts = line.split("\\|");
-                if (parts.length >= 6) {
-                    String type = parts[0];
-                    String name = parts[1];
-                    double price = Double.parseDouble(parts[2]);
-                    String description = parts[3];
-                    String imagePath = parts[4];
-                    boolean available = Boolean.parseBoolean(parts[5]);
-                    
-                    MenuItem item;
-                    if ("Drinks".equals(type)) {
-                        item = new Drinks(name, price, description);
-                    } else if ("Food".equals(type)) {
-                        item = new Food(name, price, description);
-                    } else {
-                        continue; 
-                    }
-                    
-                    item.setImagePath(imagePath);
-                    item.setAvailable(available);
-                    menuItems.add(item);
-                }
-            }
-        } catch (IOException e) {
-            System.err.println("Error loading menu items: " + e.getMessage());
-            initializeDefaultMenu(); // Fallback to default menu
-        } catch (NumberFormatException e) {
-            System.err.println("Error parsing menu data: " + e.getMessage());
-            initializeDefaultMenu();
-        }
-    }
-    
-    private void initializeDefaultMenu() {
-        
-        menuItems.clear();
-        
-        // Drinks
-        menuItems.add(new Drinks("Coffee", 50.0, "Freshly brewed coffee"));
-        menuItems.add(new Drinks("Water", 20.0, "Pure drinking water"));
-        menuItems.add(new Drinks("Dudh Cha", 15.0, "Traditional milk tea"));
-        menuItems.add(new Drinks("Red Tea", 10.0, "Classic red tea"));
-        menuItems.add(new Drinks("Mojo", 25.0, "Refreshing mojo drink"));
-        menuItems.add(new Drinks("Coke", 25.0, "Classic Coca Cola"));
-        menuItems.add(new Drinks("Pran Milk", 50.0, "Fresh milk"));
-        menuItems.add(new Drinks("Sprite", 25.0, "Lemon-lime soda"));
-        menuItems.add(new Drinks("Boba Tea", 150.0, "Classic boba tea"));
-        menuItems.add(new Drinks("Caramel Boba Tea", 350.0, "Caramel flavored boba"));
-        menuItems.add(new Drinks("Strawberry Boba Tea", 210.0, "Strawberry flavored boba"));
-        menuItems.add(new Drinks("Lychee Boba Tea", 180.0, "Lychee flavored boba"));
-        menuItems.add(new Drinks("Mango Boba Tea", 280.0, "Mango flavored boba"));
-        menuItems.add(new Drinks("Oreo Boba Tea", 380.0, "Oreo flavored boba"));
-        menuItems.add(new Drinks("Matcha Boba Tea", 450.0, "Matcha flavored boba"));
-        menuItems.add(new Drinks("Taro Boba Tea", 500.0, "Taro flavored boba"));
-        
-        // Food
-        menuItems.add(new Food("Sandwich", 60.0, "Fresh sandwich"));
-        menuItems.add(new Food("Shawarma", 120.0, "Delicious shawarma"));
-        menuItems.add(new Food("Burger", 200.0, "Juicy burger"));
-        menuItems.add(new Food("Chicken Roll", 60.0, "Crispy chicken roll"));
-        menuItems.add(new Food("Meat Box", 140.0, "Meat combo box"));
-        menuItems.add(new Food("Paratha", 20.0, "Traditional paratha"));
-        menuItems.add(new Food("Grilled Chicken", 150.0, "Grilled chicken breast"));
-        menuItems.add(new Food("Pizza", 300.0, "Delicious pizza"));
-        menuItems.add(new Food("Waffle", 150.0, "Sweet waffle"));
-        
-        saveMenuItems();
-    }
-    
+
     public int getTotalItems() {
         return menuItems.size();
     }
-    
+
     public int getAvailableItemsCount() {
-        return (int) menuItems.stream().filter(MenuItem::isAvailable).count();
+        return (int) menuItems.stream()
+                .filter(MenuItem::isAvailable)
+                .count();
     }
 }

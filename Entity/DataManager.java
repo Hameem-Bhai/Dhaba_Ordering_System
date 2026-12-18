@@ -1,165 +1,162 @@
 package Entity;
 
-import java.io.*;
-import java.util.ArrayList;
-import java.util.List;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Timestamp;
 
-/**
- * DataManager class for handling file I/O operations
- * Demonstrates FILE I/O, EXCEPTION HANDLING, and ENCAPSULATION
- */
 public class DataManager {
-    private static final String ORDERS_FILE = "Data/orders.dat";
-    private static final String CUSTOMERS_FILE = "Data/customers.dat";
-    private static final String REPORTS_FILE = "Data/reports.txt";
-    
-    // Private constructor to prevent instantiation (utility class)
-    private DataManager() {}
-    
-    // Save orders to file with EXCEPTION HANDLING
-    public static void saveOrders(List<Order> orders) {
-        try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(ORDERS_FILE))) {
-            oos.writeObject(orders);
-            System.out.println("Orders saved successfully to " + ORDERS_FILE);
-        } catch (IOException e) {
-            System.err.println("Error saving orders: " + e.getMessage());
-            throw new RuntimeException("Failed to save orders", e);
-        }
+
+    private DataManager() {
     }
-    
-    // Load orders from file with EXCEPTION HANDLING
-    @SuppressWarnings("unchecked")
-    public static List<Order> loadOrders() {
-        File file = new File(ORDERS_FILE);
-        if (!file.exists()) {
-            return new ArrayList<>();
-        }
-        
-        try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(file))) {
-            return (List<Order>) ois.readObject();
-        } catch (IOException | ClassNotFoundException e) {
-            System.err.println("Error loading orders: " + e.getMessage());
-            return new ArrayList<>();
-        }
-    }
-    
-    // Save customers to file with EXCEPTION HANDLING
-    public static void saveCustomers(List<Customer> customers) {
-        try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(CUSTOMERS_FILE))) {
-            oos.writeObject(customers);
-            System.out.println("Customers saved successfully to " + CUSTOMERS_FILE);
-        } catch (IOException e) {
-            System.err.println("Error saving customers: " + e.getMessage());
-            throw new RuntimeException("Failed to save customers", e);
-        }
-    }
-    
-    // Load customers from file with EXCEPTION HANDLING
-    @SuppressWarnings("unchecked")
-    public static List<Customer> loadCustomers() {
-        File file = new File(CUSTOMERS_FILE);
-        if (!file.exists()) {
-            return new ArrayList<>();
-        }
-        
-        try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(file))) {
-            return (List<Customer>) ois.readObject();
-        } catch (IOException | ClassNotFoundException e) {
-            System.err.println("Error loading customers: " + e.getMessage());
-            return new ArrayList<>();
-        }
-    }
-    
-    // Generate and save reports with EXCEPTION HANDLING
-    public static void generateReport(List<Order> orders, List<Customer> customers) {
-        try (PrintWriter writer = new PrintWriter(new FileWriter(REPORTS_FILE))) {
-            writer.println("=== HAMEEM DHABA SALES REPORT ===");
-            writer.println("Generated on: " + java.time.LocalDateTime.now());
-            writer.println();
-            
-            // Order statistics
-            writer.println("ORDER STATISTICS:");
-            writer.println("Total Orders: " + orders.size());
-            writer.println("Total Revenue: " + String.format("%.2f", 
-                orders.stream().mapToDouble(Order::getTotalPrice).sum()) + "৳");
-            writer.println("Average Order Value: " + String.format("%.2f", 
-                orders.stream().mapToDouble(Order::getTotalPrice).average().orElse(0.0)) + "৳");
-            writer.println();
-            
-            // Customer statistics
-            writer.println("CUSTOMER STATISTICS:");
-            writer.println("Total Customers: " + customers.size());
-            writer.println("Gold Customers: " + customers.stream().mapToInt(c -> 
-                "Gold".equals(c.getCustomerTier()) ? 1 : 0).sum());
-            writer.println("Silver Customers: " + customers.stream().mapToInt(c -> 
-                "Silver".equals(c.getCustomerTier()) ? 1 : 0).sum());
-            writer.println("Bronze Customers: " + customers.stream().mapToInt(c -> 
-                "Bronze".equals(c.getCustomerTier()) ? 1 : 0).sum());
-            writer.println();
-            
-            // Top customers
-            writer.println("TOP CUSTOMERS BY SPENDING:");
-            customers.stream()
-                .sorted((c1, c2) -> Double.compare(c2.getTotalSpent(), c1.getTotalSpent()))
-                .limit(5)
-                .forEach(c -> writer.println(c.getName() + ": " + 
-                    String.format("%.2f", c.getTotalSpent()) + "৳ (" + c.getCustomerTier() + ")"));
-            
-        } catch (IOException e) {
-            System.err.println("Error generating report: " + e.getMessage());
-            throw new RuntimeException("Failed to generate report", e);
-        }
-    }
-    
-    // Backup data with EXCEPTION HANDLING
-    public static void backupData() {
-        String timestamp = java.time.LocalDateTime.now().toString().replace(":", "-");
-        String backupDir = "cafe/Data/backup_" + timestamp;
-        
-        try {
-            new File(backupDir).mkdirs();
-            
-            // Backup orders
-            if (new File(ORDERS_FILE).exists()) {
-                copyFile(ORDERS_FILE, backupDir + "/orders.dat");
-            }
-            
-            // Backup customers
-            if (new File(CUSTOMERS_FILE).exists()) {
-                copyFile(CUSTOMERS_FILE, backupDir + "/customers.dat");
-            }
-            
-            // Backup reports
-            if (new File(REPORTS_FILE).exists()) {
-                copyFile(REPORTS_FILE, backupDir + "/reports.txt");
-            }
-            
-            System.out.println("Data backed up to: " + backupDir);
-            
-        } catch (IOException e) {
-            System.err.println("Error creating backup: " + e.getMessage());
-            throw new RuntimeException("Failed to create backup", e);
-        }
-    }
-    
-    // Helper method for file copying
-    private static void copyFile(String source, String destination) throws IOException {
-        try (FileInputStream fis = new FileInputStream(source);
-             FileOutputStream fos = new FileOutputStream(destination)) {
-            
-            byte[] buffer = new byte[1024];
-            int length;
-            while ((length = fis.read(buffer)) > 0) {
-                fos.write(buffer, 0, length);
-            }
-        }
-    }
-    
-    // Create data directory if it doesn't exist
+
     public static void ensureDataDirectory() {
-        File dataDir = new File("Data"); // Remove "cafe/"
-        if (!dataDir.exists()) {
-            dataDir.mkdirs();
+        // MySQL is used instead of local .dat files.
+    }
+
+    public static void saveConfirmedOrder(
+            Order order, double cashReceived, double changeAmount)
+            throws SQLException {
+
+        if (order == null || order.getCustomer() == null) {
+            throw new SQLException("Order or customer is missing.");
+        }
+
+        String customerSQL =
+            "INSERT INTO customers " +
+            "(customer_name, age, gender, phone_number, email, " +
+            "registration_date, total_orders, total_spent) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+
+        String orderSQL =
+            "INSERT INTO orders " +
+            "(customer_id, subtotal, discount_percent, discount_amount, " +
+            "total_amount, cash_received, change_amount, order_status) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+
+        String findItemSQL =
+            "SELECT item_id FROM menu_items WHERE item_name = ? LIMIT 1";
+
+        String orderItemSQL =
+            "INSERT INTO order_items " +
+            "(order_id, item_id, quantity, unit_price, line_total) " +
+            "VALUES (?, ?, ?, ?, ?)";
+
+        try (Connection con = DBConnection.getConnection()) {
+
+            con.setAutoCommit(false);
+
+            try {
+                Customer customer = order.getCustomer();
+
+                // Save customer
+                int customerId;
+
+                try (PreparedStatement ps = con.prepareStatement(
+                        customerSQL, Statement.RETURN_GENERATED_KEYS)) {
+
+                    ps.setString(1, customer.getName());
+                    ps.setInt(2, customer.getAge());
+                    ps.setString(3, customer.getGender());
+                    ps.setString(4, customer.getPhoneNumber());
+                    ps.setString(5, customer.getEmail());
+
+                    if (customer.getRegistrationDate() == null) {
+                        ps.setTimestamp(6,
+                            new Timestamp(System.currentTimeMillis()));
+                    } else {
+                        ps.setTimestamp(6, Timestamp.valueOf(
+                            customer.getRegistrationDate()));
+                    }
+
+                    ps.setInt(7, customer.getTotalOrders());
+                    ps.setDouble(8, customer.getTotalSpent());
+
+                    ps.executeUpdate();
+
+                    try (ResultSet rs = ps.getGeneratedKeys()) {
+                        if (!rs.next()) {
+                            throw new SQLException(
+                                "Customer ID was not generated.");
+                        }
+
+                        customerId = rs.getInt(1);
+                    }
+                }
+
+                // Save order
+                int orderId;
+
+                try (PreparedStatement ps = con.prepareStatement(
+                        orderSQL, Statement.RETURN_GENERATED_KEYS)) {
+
+                    ps.setInt(1, customerId);
+                    ps.setDouble(2, order.getSubtotal());
+                    ps.setDouble(3, order.getDiscountPercent());
+                    ps.setDouble(4, order.getDiscountAmount());
+                    ps.setDouble(5, order.getTotalPrice());
+                    ps.setDouble(6, cashReceived);
+                    ps.setDouble(7, changeAmount);
+                    ps.setString(8, order.getOrderStatus());
+
+                    ps.executeUpdate();
+
+                    try (ResultSet rs = ps.getGeneratedKeys()) {
+                        if (!rs.next()) {
+                            throw new SQLException(
+                                "Order ID was not generated.");
+                        }
+
+                        orderId = rs.getInt(1);
+                    }
+                }
+
+                // Save order items
+                try (PreparedStatement find =
+                            con.prepareStatement(findItemSQL);
+                     PreparedStatement insert =
+                            con.prepareStatement(orderItemSQL)) {
+
+                                for (OrderItem item : order.getItems()) {
+                        find.setString(1, item.getItemName());
+
+                        int itemId;
+
+                        try (ResultSet rs = find.executeQuery()) {
+                            if (!rs.next()) {
+                                throw new SQLException(
+                                    "Menu item not found: " +
+                                    item.getItemName());
+                            }
+
+                            itemId = rs.getInt("item_id");
+                        }
+
+                        insert.setInt(1, orderId);
+                        insert.setInt(2, itemId);
+                        insert.setInt(3, item.getQuantity());
+                        insert.setDouble(4, item.getItemPrice());
+                        insert.setDouble(5, item.getTotalPrice());
+
+                        insert.executeUpdate();
+                    }
+                }
+
+                con.commit();
+
+            } catch (Exception e) {
+
+                con.rollback();
+
+                if (e instanceof SQLException) {
+                    throw (SQLException) e;
+                }
+
+                throw new SQLException(
+                    "Failed to save order.", e);
+            }
         }
     }
 }
